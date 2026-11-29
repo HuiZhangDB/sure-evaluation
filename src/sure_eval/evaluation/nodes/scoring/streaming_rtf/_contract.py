@@ -72,6 +72,13 @@ def _num(row: dict[str, Any], field: str, key: str) -> float:
     return float(val)
 
 
+def _positive_int(row: dict[str, Any], field: str, key: str) -> int:
+    val = row.get(field)
+    _require(isinstance(val, int) and not isinstance(val, bool) and val > 0,
+             f"{key}: field {field!r} must be a positive integer, got {val!r}")
+    return int(val)
+
+
 def parse_row(raw: dict[str, Any], line_no: int) -> TimingRow:
     key = raw.get("key")
     _require(isinstance(key, str) and key != "", f"line {line_no}: 'key' must be a non-empty string")
@@ -106,6 +113,19 @@ def parse_row(raw: dict[str, Any], line_no: int) -> TimingRow:
     for i, c in enumerate(chunks):
         _require(isinstance(c, (int, float)) and not isinstance(c, bool) and c >= 0,
                  f"{key}: chunk_compute_s[{i}] must be a non-negative number")
+        _require(c == c and c not in (float("inf"), float("-inf")),
+                 f"{key}: chunk_compute_s[{i}] must be finite, got {c!r}")
+
+    # Protocol fields are required, not defaulted: feed size and thread count
+    # are what make an RTF number comparable, and padding changes both the
+    # numerator and the meaning of the run. A record that omits one of them
+    # cannot be placed against another run, so it must not be scored as if it
+    # had a value of zero.
+    feed_ms = _positive_int(raw, "feed_ms", key)
+    num_threads = _positive_int(raw, "num_threads", key)
+    tail_padding_s = _num(raw, "tail_padding_s", key)
+    _require(tail_padding_s >= 0,
+             f"{key}: tail_padding_s must be non-negative, got {tail_padding_s!r}")
 
     audio_seconds = audio_samples / SAMPLE_RATE
     warm = raw.get("warm")
@@ -116,14 +136,14 @@ def parse_row(raw: dict[str, Any], line_no: int) -> TimingRow:
         audio_samples=audio_samples,
         audio_seconds=audio_seconds,
         chunk_ms_model=int(chunk_ms),
-        feed_ms=int(raw.get("feed_ms", 0) or 0),
-        num_threads=int(raw.get("num_threads", 0) or 0),
+        feed_ms=feed_ms,
+        num_threads=num_threads,
         t_accept_s=t_accept,
         t_decode_s=t_decode,
         total_compute_s=total,
         chunk_compute_s=tuple(float(c) for c in chunks),
         warm=warm,
-        tail_padding_s=float(raw.get("tail_padding_s", 0.0) or 0.0),
+        tail_padding_s=tail_padding_s,
     )
 
 

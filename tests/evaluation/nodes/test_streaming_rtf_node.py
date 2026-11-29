@@ -99,6 +99,38 @@ def test_rejects_missing_required_field(tmp_path: Path) -> None:
         load_timing(_write(tmp_path, [bad]))
 
 
+@pytest.mark.parametrize("field", ["feed_ms", "num_threads", "tail_padding_s"])
+def test_rejects_missing_protocol_field(tmp_path: Path, field: str) -> None:
+    """Protocol fields have no safe default: a run without them is not comparable."""
+    bad = _row()
+    del bad[field]
+    with pytest.raises(ContractError, match=field):
+        load_timing(_write(tmp_path, [bad]))
+
+
+@pytest.mark.parametrize("field", ["feed_ms", "num_threads"])
+def test_rejects_zero_protocol_field(tmp_path: Path, field: str) -> None:
+    """Zero is present-but-meaningless; it must not pass as a valid thread count."""
+    bad = _row()
+    bad[field] = 0
+    with pytest.raises(ContractError, match=field):
+        load_timing(_write(tmp_path, [bad]))
+
+
+def test_rejects_non_finite_chunk_time(tmp_path: Path) -> None:
+    bad = _row(total=float("inf"))
+    bad["chunk_compute_s"] = [float("inf")] * 4
+    with pytest.raises(ContractError, match="finite"):
+        load_timing(_write(tmp_path, [bad]))
+
+
+def test_rejects_nan_chunk_time(tmp_path: Path) -> None:
+    bad = _row(total=0.21)
+    bad["chunk_compute_s"] = [float("nan")] * 4
+    with pytest.raises(ContractError, match="non-negative number|finite"):
+        load_timing(_write(tmp_path, [bad]))
+
+
 def test_rejects_bad_schema_version(tmp_path: Path) -> None:
     with pytest.raises(ContractError, match="schema_version"):
         load_timing(_write(tmp_path, [_row(schema_version=2)]))
