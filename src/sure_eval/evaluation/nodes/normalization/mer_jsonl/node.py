@@ -150,50 +150,57 @@ def _load_samples(path: str | Path, *, role: str, granularity: str) -> list[MERS
         raise FileNotFoundError(f"{role} JSONL file not found: {file_path}")
     samples: list[MERSample] = []
     seen_keys: set[tuple[str, float | None]] = set()
-    for line_no, raw_line in enumerate(file_path.read_text(encoding="utf-8").splitlines(), start=1):
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            payload = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{role} line {line_no}: invalid JSON ({exc})") from exc
-        if not isinstance(payload, dict):
-            raise ValueError(f"{role} line {line_no}: row must be a JSON object")
+    with file_path.open("r", encoding="utf-8") as handle:
+        for line_no, raw_line in enumerate(handle, start=1):
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{role} line {line_no}: invalid JSON ({exc})") from exc
+            if not isinstance(payload, dict):
+                raise ValueError(f"{role} line {line_no}: row must be a JSON object")
 
-        raw_id = payload.get("music_id", payload.get("musicId"))
-        if raw_id is None or isinstance(raw_id, bool) or not str(raw_id).strip():
-            raise ValueError(f"{role} line {line_no}: non-empty music_id is required")
-        music_id = str(raw_id).strip()
+            raw_id = payload.get("music_id", payload.get("musicId"))
+            if raw_id is None or isinstance(raw_id, bool) or not str(raw_id).strip():
+                raise ValueError(f"{role} line {line_no}: non-empty music_id is required")
+            music_id = str(raw_id).strip()
 
-        valence = _parse_finite_float(payload.get("valence"), field="valence", role=role, line_no=line_no)
-        arousal = _parse_finite_float(payload.get("arousal"), field="arousal", role=role, line_no=line_no)
-
-        frame_time: float | None = None
-        if granularity == "dynamic":
-            raw_time = payload.get("frame_time", payload.get("frameTime"))
-            frame_time = _parse_finite_float(raw_time, field="frame_time", role=role, line_no=line_no)
-            if frame_time < 0:
-                raise ValueError(f"{role} line {line_no}: frame_time must be non-negative")
-        else:
-            if "frame_time" in payload or "frameTime" in payload:
-                raise ValueError(
-                    f"{role} line {line_no}: static MER rows must not include frame_time; "
-                    "use a dynamic_* route for time-series evaluation"
-                )
-
-        dedup_key = (music_id, frame_time)
-        if dedup_key in seen_keys:
-            raise ValueError(f"{role} line {line_no}: duplicate key {dedup_key!r}")
-        seen_keys.add(dedup_key)
-        samples.append(
-            MERSample(
-                music_id=music_id,
-                valence=valence,
-                arousal=arousal,
-                frame_time=frame_time,
+            valence = _parse_finite_float(
+                payload.get("valence"), field="valence", role=role, line_no=line_no
             )
-        )
+            arousal = _parse_finite_float(
+                payload.get("arousal"), field="arousal", role=role, line_no=line_no
+            )
+
+            frame_time: float | None = None
+            if granularity == "dynamic":
+                raw_time = payload.get("frame_time", payload.get("frameTime"))
+                frame_time = _parse_finite_float(
+                    raw_time, field="frame_time", role=role, line_no=line_no
+                )
+                if frame_time < 0:
+                    raise ValueError(f"{role} line {line_no}: frame_time must be non-negative")
+            else:
+                if "frame_time" in payload or "frameTime" in payload:
+                    raise ValueError(
+                        f"{role} line {line_no}: static MER rows must not include frame_time; "
+                        "use a dynamic_* route for time-series evaluation"
+                    )
+
+            dedup_key = (music_id, frame_time)
+            if dedup_key in seen_keys:
+                raise ValueError(f"{role} line {line_no}: duplicate key {dedup_key!r}")
+            seen_keys.add(dedup_key)
+            samples.append(
+                MERSample(
+                    music_id=music_id,
+                    valence=valence,
+                    arousal=arousal,
+                    frame_time=frame_time,
+                )
+            )
 
     if granularity == "static":
         samples.sort(key=lambda item: item.music_id)

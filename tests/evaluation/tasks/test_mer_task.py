@@ -247,3 +247,34 @@ def test_mer_pipeline_id_helper_rejects_unknown_metric() -> None:
 
     with pytest.raises(ValueError, match="Unsupported MER metric"):
         pipeline_id_for_metric("not_a_metric")
+
+
+def test_mer_jsonl_preserves_literal_unicode_line_separator_in_music_id(tmp_path: Path) -> None:
+    from sure_eval.evaluation.tasks.mer.pipeline import evaluate_mer_files
+
+    music_id = "track\u2028part2"
+    reference = tmp_path / "ref_u2028.jsonl"
+    prediction = tmp_path / "pred_u2028.jsonl"
+    ref_text = (
+        json.dumps({"music_id": music_id, "valence": 0.4, "arousal": 0.6}, ensure_ascii=False)
+        + "\n"
+        + json.dumps({"music_id": "track_2", "valence": 0.8, "arousal": 0.2}, ensure_ascii=False)
+        + "\n"
+    )
+    pred_text = (
+        json.dumps({"music_id": music_id, "valence": 0.5, "arousal": 0.7}, ensure_ascii=False)
+        + "\n"
+        + json.dumps({"music_id": "track_2", "valence": 0.7, "arousal": 0.3}, ensure_ascii=False)
+        + "\n"
+    )
+    assert "\u2028" in ref_text
+    reference.write_text(ref_text, encoding="utf-8")
+    prediction.write_text(pred_text, encoding="utf-8")
+
+    report = evaluate_mer_files(
+        reference_jsonl=reference,
+        sample_output=prediction,
+        metric="mae",
+    )
+    assert report.score == pytest.approx(0.1)
+    assert music_id in report.details["normalization"]["input_summary"]["song_ids"]
